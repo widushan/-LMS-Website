@@ -28,7 +28,7 @@ export const addCourse = async (req, res)=>{
     try {
         const { courseData } = req.body
         const imageFile = req.file
-        const educatorId = req.auth.userId
+        const educatorId = req.auth().userId
         
         if(!imageFile){
             return res.json({ success: false, message: 'Thumbnail Not Attached' })

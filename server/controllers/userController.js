@@ -1,3 +1,4 @@
+import { clerkClient } from "@clerk/express"
 import User from "../models/User.js"
 import Course from "../models/Course.js"
 import { Purchase } from "../models/Purchase.js"
@@ -5,12 +6,52 @@ import Stripe from "stripe"
 import { CourseProgress } from "../models/CourseProgress.js"
 
 
+// Ensure authenticated Clerk user exists in MongoDB (handles local dev / missed webhooks)
+const getOrCreateUser = async (userId) => {
+    if (!userId) return null
+
+    let user = await User.findById(userId)
+    if (user) return user
+
+    const clerkUser = await clerkClient.users.getUser(userId)
+    const email = clerkUser.emailAddresses?.[0]?.emailAddress || `${userId}@placeholder.local`
+    const name = [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(" ").trim()
+        || clerkUser.username
+        || email.split("@")[0]
+        || "User"
+    const imageUrl = clerkUser.imageUrl || "https://www.gravatar.com/avatar/?d=mp"
+
+    try {
+        user = await User.findByIdAndUpdate(
+            userId,
+            {
+                $setOnInsert: {
+                    _id: userId,
+                    name,
+                    email,
+                    imageUrl,
+                    enrolledCourses: []
+                }
+            },
+            { upsert: true, new: true }
+        )
+    } catch (err) {
+        if (err.code === 11000) {
+            user = await User.findById(userId)
+        } else {
+            throw err
+        }
+    }
+
+    return user
+}
+
 
 //Get User Data
 export const getUserData = async (req, res)=>{
     try {
         const userId = req.auth().userId
-        const user = await User.findById(userId)
+        const user = await getOrCreateUser(userId)
 
         if(!user){
             return res.json({ success: false, message: 'User Not Found' })
@@ -27,7 +68,12 @@ export const getUserData = async (req, res)=>{
 export const userEnrolledCourses = async (req, res)=>{
     try {
         const userId = req.auth().userId
+        await getOrCreateUser(userId)
         const userData = await User.findById(userId).populate('enrolledCourses')
+
+        if(!userData){
+            return res.json({ success: false, message: 'User Not Found' })
+        }
         
         res.json({success: true, enrolledCourses: userData.enrolledCourses})
     } catch (error) {
@@ -43,7 +89,7 @@ export const purchaseCourse = async (req, res)=>{
         const { courseId } = req.body
         const { origin } = req.headers
         const userId = req.auth().userId
-        const userData = await User.findById(userId)
+        const userData = await getOrCreateUser(userId)
         const courseData = await Course.findById(courseId)
         
         if(!userData || !courseData){
