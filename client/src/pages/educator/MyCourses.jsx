@@ -2,11 +2,12 @@ import React, { useContext, useState, useEffect } from 'react'
 import Loading from '../../components/student/Loading'
 import { AppContext } from '../../context/AppContext';
 import axios from 'axios';
+import { toast } from 'react-toastify';
 
 
 const MyCourses = () => {
 
-  const {currency, backendUrl, isEducator, getToken} = useContext(AppContext)
+  const {currency, backendUrl, isEducator, getToken, navigate} = useContext(AppContext)
 
   const [courses, setCourses] = useState(null)
 
@@ -17,7 +18,11 @@ const MyCourses = () => {
         headers: { Authorization: `Bearer ${token}` }
       });
 
-      data.success && setCourses(data.courses)
+      if (data.success) {
+        setCourses(data.courses)
+      } else {
+        toast.error(data.message)
+      }
     } catch (error) {
         toast.error(error.message)
     }
@@ -27,7 +32,7 @@ const MyCourses = () => {
     if (isEducator){
       fetchEducatorCourses()
     }
-  }, [])
+  }, [isEducator])
 
 
   return courses ? (
@@ -44,19 +49,34 @@ const MyCourses = () => {
                 <th className="px-4 py-3 font-semibold truncate">Earnings</th>
                 <th className="px-4 py-3 font-semibold truncate">Students</th>
                 <th className="px-4 py-3 font-semibold truncate">Published On</th>
+                <th className="px-4 py-3 font-semibold truncate">Actions</th>
               </tr>
             </thead>
             <tbody className="text-sm text-gray-500">
               {courses.map((course) => (
                 <tr key={course._id} className="border-b border-gray-500/20">
                   <td className="md:px-4 pl-2 md:pl-4 py-3 flex items-center space-x-3 truncate">
-                    <img src={course.courseThumbnail} alt="Course Image" className="w-16" />
-                    <span className="truncate hidden md:block">{course.courseTitle}</span>
+                    <img src={course.courseThumbnail} alt="Course Image" className="w-16 rounded" />
+                    <div className="flex flex-col min-w-0">
+                      <span className="truncate hidden md:block text-gray-800">{course.courseTitle}</span>
+                      {course.isPublished === false && (
+                        <span className="text-xs text-amber-600 font-medium hidden md:block">Draft</span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-4 py-3">{currency} {Math.floor(course.enrolledStudents.length * (course.coursePrice - course.discount * course.coursePrice / 100))}</td>
                   <td className="px-4 py-3">{course.enrolledStudents.length}</td>
                   <td className="px-4 py-3">
                     {new Date(course.createdAt).toLocaleDateString()}
+                  </td>
+                  <td className="px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/educator/edit-course/${course._id}`)}
+                      className="px-3 py-1.5 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded border border-blue-200 cursor-pointer transition"
+                    >
+                      Edit
+                    </button>
                   </td>
                 </tr>
               ))}

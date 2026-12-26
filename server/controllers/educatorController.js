@@ -49,6 +49,89 @@ export const addCourse = async (req, res)=>{
 }
 
 
+// Get Single Course for Editing (full content including all lecture URLs)
+export const getEducatorCourseById = async (req, res)=>{
+    try {
+        const { id } = req.params
+        const educatorId = req.auth().userId
+        const course = await Course.findById(id)
+
+        if(!course){
+            return res.json({ success: false, message: 'Course Not Found' })
+        }
+
+        if(course.educator !== educatorId){
+            return res.json({ success: false, message: 'Unauthorized Access' })
+        }
+
+        res.json({ success: true, course })
+    } catch (error) {
+        res.json({ success: false, message: error.message })
+    }
+}
+
+
+// Update Existing Course
+export const updateCourse = async (req, res)=>{
+    try {
+        const { id } = req.params
+        const { courseData } = req.body
+        const imageFile = req.file
+        const educatorId = req.auth().userId
+
+        const course = await Course.findById(id)
+
+        if(!course){
+            return res.json({ success: false, message: 'Course Not Found' })
+        }
+
+        if(course.educator !== educatorId){
+            return res.json({ success: false, message: 'Unauthorized Access' })
+        }
+
+        const parsedCourseData = JSON.parse(courseData)
+
+        course.courseTitle = parsedCourseData.courseTitle
+        course.courseDescription = parsedCourseData.courseDescription
+        course.coursePrice = Number(parsedCourseData.coursePrice)
+        course.discount = Number(parsedCourseData.discount)
+
+        if(typeof parsedCourseData.isPublished === 'boolean'){
+            course.isPublished = parsedCourseData.isPublished
+        }
+
+        if(Array.isArray(parsedCourseData.courseContent)){
+            course.courseContent = parsedCourseData.courseContent.map((chapter, chapterIdx) => ({
+                chapterId: chapter.chapterId,
+                chapterOrder: chapterIdx + 1,
+                chapterTitle: chapter.chapterTitle,
+                chapterContent: Array.isArray(chapter.chapterContent)
+                    ? chapter.chapterContent.map((lecture, lectureIdx) => ({
+                        lectureId: lecture.lectureId,
+                        lectureTitle: lecture.lectureTitle,
+                        lectureDuration: Number(lecture.lectureDuration) || 0,
+                        lectureUrl: lecture.lectureUrl,
+                        isPreviewFree: Boolean(lecture.isPreviewFree),
+                        lectureOrder: lectureIdx + 1,
+                    }))
+                    : [],
+            }))
+        }
+
+        if(imageFile){
+            const imageUpload = await cloudinary.uploader.upload(imageFile.path)
+            course.courseThumbnail = imageUpload.secure_url
+        }
+
+        await course.save()
+
+        res.json({ success: true, message: 'Course Updated', course })
+    } catch (error) {
+        res.json({ success: false, message: error.message })
+    }
+}
+
+
 // Get Educator Courses
 export const getEducatorCourses = async (req, res)=>{
     try {
