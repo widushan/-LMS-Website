@@ -1,9 +1,18 @@
 import dns from "node:dns";
 import mongoose from "mongoose";
 
-// Connect to the MongoDB database
+let connectionPromise = null;
 
+// Connect to the MongoDB database (cached for serverless environments like Vercel)
 const connectDB = async () => {
+    if (mongoose.connection.readyState === 1) {
+        return mongoose.connection;
+    }
+
+    if (connectionPromise) {
+        return connectionPromise;
+    }
+
     const rawUri = process.env.MONGODB_URI;
     if (!rawUri) {
         throw new Error("MONGODB_URI is not defined in environment variables");
@@ -24,9 +33,19 @@ const connectDB = async () => {
         }
     }
 
-    mongoose.connection.on('connected', () => console.log('Database Connected'));
+    if (!mongoose.connection.listeners("connected").length) {
+        mongoose.connection.on("connected", () => console.log("Database Connected"));
+    }
 
-    await mongoose.connect(`${baseUri}/lms`);
+    connectionPromise = mongoose
+        .connect(`${baseUri}/lms`)
+        .then((conn) => conn)
+        .catch((err) => {
+            connectionPromise = null;
+            throw err;
+        });
+
+    return connectionPromise;
 };
 
 export default connectDB;

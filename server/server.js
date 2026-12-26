@@ -13,26 +13,51 @@ import userRouter from './routes/userRoutes.js'
 // Initialize Express
 const app = express()
 
-// Connect to Database
-await connectDB()
-await connectCloudinary()
+// Configure Cloudinary
+connectCloudinary()
 
-// Middlewares
+// Global Middlewares
 app.use(cors())
-app.use(clerkMiddleware())
 
-// Routes
-app.get('/', (req, res)=> res.send('API Working'))
-app.post('/clerk', express.json(), clerkWebhooks)
-app.use('/api/educator', express.json(), educatorRouter)
-app.use('/api/course', express.json(), courseRouter)
-app.use('/api/user', express.json(), userRouter)
-app.use('/stripe', express.raw({type: 'application/json'}), stripeWebhooks)
+// Ensure MongoDB is connected before handling DB-dependent routes (Vercel serverless-safe)
+const ensureDB = async (req, res, next) => {
+  try {
+    await connectDB()
+    next()
+  } catch (error) {
+    console.error('Database connection error:', error.message)
+    res.status(500).json({ success: false, message: `Database connection failed: ${error.message}` })
+  }
+}
 
-// Port
-const PORT = process.env.PORT || 5000
+// Public & Webhook Routes (do not require Clerk session middleware)
+app.get('/', (req, res) => res.send('API Working'))
+app.post('/clerk', express.json(), ensureDB, clerkWebhooks)
+app.use('/stripe', express.raw({ type: 'application/json' }), ensureDB, stripeWebhooks)
+app.use('/api/course', express.json(), ensureDB, courseRouter)
 
-app.listen(PORT, ()=>{
-  console.log(`Server is running on port ${PORT}`)
+// Authenticated Routes (Clerk middleware + DB)
+app.use('/api/educator', clerkMiddleware(), express.json(), ensureDB, educatorRouter)
+app.use('/api/user', clerkMiddleware(), express.json(), ensureDB, userRouter)
+
+// Global error handler (keeps CORS headers and returns readable JSON)
+app.use((err, req, res, next) => {
+  console.error('Unhandled server error:', err)
+  res.status(err.status || 500).json({ success: false, message: err.message || 'Internal Server Error' })
 })
 
+// Local development server (Vercel uses the exported Express app directly)
+if (!process.env.VERCEL) {
+  const PORT = process.env.PORT || 5000
+  connectDB()
+    .then(() => {
+      app.listen(PORT, () => {
+        console.log(`Server is running on port ${PORT}`)
+      })
+    })
+    .catch((err) => {
+      console.error('Failed to connect to MongoDB:', err.message)
+    })
+}
+
+export default app
